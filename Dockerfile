@@ -1,11 +1,11 @@
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /build
+COPY pom.xml .
+COPY src ./src
+RUN mvn -B -ntp -DskipTests package
 
-FROM openjdk:11-jre-slim
-
-
+FROM eclipse-temurin:17-jre
 WORKDIR /app
-
-
-COPY target/spring-boot-docker.jar /app/spring-boot-docker.jar
-
-
-CMD ["java", "-jar", "spring-boot-docker.jar"]
+COPY --from=build /build/target/courier-management.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

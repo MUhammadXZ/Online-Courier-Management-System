@@ -15,6 +15,34 @@ jobs:
           java-version: "17"
           cache: maven
       - name: Build and test
+        run: ./mvnw -B -ntp verify
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack (MySQL + app built from the Dockerfile)
         run: |
-          chmod +x mvnw
-          ./mvnw -B -ntp verify
+          docker compose up -d --build
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/v3/api-docs > /dev/null && exit 0
+            sleep 3
+          done
+          docker compose logs --tail 80
+          exit 1
+      - name: API smoke test against MySQL
+        run: bash e2e/smoke.sh create
+      - name: Swagger UI is served
+        run: curl -sfL http://localhost:8080/swagger-ui.html | grep -qi "swagger"
+      - name: Data survives an application restart
+        run: |
+          docker compose restart app
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/v3/api-docs > /dev/null && break
+            sleep 3
+          done
+          bash e2e/smoke.sh verify
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 100
