@@ -33,6 +33,12 @@ jobs:
           exit 1
       - name: API smoke test against MySQL
         run: bash e2e/smoke.sh create
+      - name: Indexes exist in MySQL
+        run: |
+          docker compose exec -T db mysql -uroot -proot courier_management -e "SHOW INDEX FROM shipments" | tee idx.txt
+          grep -q idx_shipment_status_created idx.txt
+          grep -q idx_shipment_customer idx.txt
+          grep -Eq "(^|[[:space:]])tracking_number|UK_" idx.txt
       - name: Swagger UI is served
         run: curl -sfL http://localhost:8080/swagger-ui.html | grep -qi "swagger"
       - name: Data survives an application restart

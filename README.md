@@ -1,78 +1,104 @@
-***Online Courier Management System***
+# Courier Management API
 
+A REST API for a courier business: customers, offices, managers, shipments with **tracking numbers and a validated status lifecycle**, per-shipment delivery history and payments. Built with Spring Boot 3, Spring Data JPA and MySQL, documented with OpenAPI (Swagger UI).
 
-**Overview**
+## Run it
 
-The Online Courier Management System is a comprehensive solution for efficiently tracking and managing courier services. It is designed with modularity and scalability in mind, providing distinct modules for various aspects of courier operations.
+Requires Docker.
 
-**Key Features**
+```bash
+docker compose up --build
+```
 
-Office Module: Stores and manages information about courier offices.
+- Swagger UI: http://localhost:8080/swagger-ui.html
+- OpenAPI document: http://localhost:8080/v3/api-docs
 
-Shipment Module: Oversees all aspects of shipments.
+To run the app from source instead, start MySQL (`docker compose up -d db`) and run `./mvnw spring-boot:run` (Java 17).
 
-Manager Module: Centralized data management for system administrators.
+### Try it
 
-Delivery Module: Manages the delivery process.
+```bash
+# 1. a customer
+curl -s -X POST localhost:8080/api/customers -H 'Content-Type: application/json' \
+  -d '{"name":"Alice","email":"alice@example.com"}'
 
-Payment Module: Handles all payment processes related to courier services.
+# 2. a shipment for that customer (the response contains the tracking number)
+curl -s -X POST localhost:8080/api/shipments -H 'Content-Type: application/json' \
+  -d '{"description":"Books","destination":"Berlin","customerId":1}'
 
-Customer Module: Controls client information and interactions with the system.
+# 3. move it along
+curl -s -X PATCH localhost:8080/api/shipments/1/status -H 'Content-Type: application/json' \
+  -d '{"status":"IN_TRANSIT","note":"Left Cairo hub"}'
 
-**Technologies Used**
+# 4. track it publicly by tracking number
+curl -s localhost:8080/api/shipments/track/CMS-XXXXXXXXXX
+```
 
-Spring Boot: Back-end framework for building robust and scalable applications.
+## Shipment lifecycle
 
-MYSQL: Relational database for efficient data storage.
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> IN_TRANSIT
+    CREATED --> CANCELLED
+    IN_TRANSIT --> OUT_FOR_DELIVERY
+    IN_TRANSIT --> CANCELLED
+    OUT_FOR_DELIVERY --> DELIVERED
+    OUT_FOR_DELIVERY --> IN_TRANSIT : failed attempt
+    DELIVERED --> [*]
+    CANCELLED --> [*]
+```
 
-Docker: Containerization for consistent and portable deployments.
+Every status change is written to the shipment's delivery history, and any transition outside the diagram is rejected with `409 Conflict`. Payments follow `PENDING -> PAID -> REFUNDED`.
 
-JUnit: Testing framework for comprehensive unit testing.
+## API
 
-Swagger: API documentation tool for clear and concise communication.
+| Resource | Endpoints |
+|---|---|
+| Customers | `POST/GET /api/customers`, `GET/PUT/DELETE /api/customers/{id}` |
+| Offices | `POST/GET /api/offices`, `GET/PUT/DELETE /api/offices/{id}` |
+| Managers (belong to an office) | `POST/GET /api/managers`, `GET/PUT/DELETE /api/managers/{id}` |
+| Shipments | `POST /api/shipments`, `GET /api/shipments?status=&page=&size=`, `GET/DELETE /api/shipments/{id}`, `PATCH /api/shipments/{id}/status`, `GET /api/shipments/track/{trackingNumber}` |
+| Delivery history | `GET /api/shipments/{id}/deliveries` |
+| Payments | `POST /api/payments`, `GET /api/payments/{id}`, `GET /api/payments?shipmentId=`, `PATCH /api/payments/{id}/status` |
 
-**Getting Started**
+Lists are paginated (`page`, `size`, max 100). Errors use RFC 7807 problem details: `400` with a per-field `errors` map for validation, `404` for unknown records, `409` for duplicate emails, invalid status transitions and records that are still referenced (for example a customer that has shipments).
 
-**Prerequisites**
+## Data model
 
-Java 11 or later
+```mermaid
+erDiagram
+    CUSTOMER ||--o{ SHIPMENT : sends
+    OFFICE ||--o{ SHIPMENT : "origin of"
+    OFFICE ||--o{ MANAGER : employs
+    SHIPMENT ||--o{ DELIVERY : "history of"
+    SHIPMENT ||--o{ PAYMENT : "paid by"
+```
 
-Maven
+Indexes: `tracking_number` (unique), `(status, created_at)` for the filtered and newest-first shipment list, `customer_id`, plus `(shipment_id, occurred_at)` on deliveries and `shipment_id` on payments. List endpoints fetch related customers and offices in the same query instead of one query per row.
 
-Docker
+## Tests
 
-**Installation**
+```bash
+./mvnw verify
+```
 
-Clone the repository:
+- 19 tests: the status rules, and the whole API through MockMvc on an in-memory H2 database (lifecycle and tracking, validation, 404/409 behaviour, payments, pagination, OpenAPI document).
+- CI also builds the Docker image, starts the stack with MySQL, runs `e2e/smoke.sh` against it, checks that the indexes exist and that a tracked shipment is still there after the app restarts.
 
+## Configuration
 
+| Variable | Default |
+|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3306/courier_management?...` |
+| `DB_USERNAME` | `courier` |
+| `DB_PASSWORD` | `courier` |
 
-git clone https://github.com/MUhammadXZ/Online-Courier-Management-System.git
+`docker-compose.yaml` also reads `DB_PASSWORD` and `DB_ROOT_PASSWORD` from the environment.
 
-Build the project:
+## Limitations
 
-
-
-cd online-courier-management
-
-mvn clean install
-
-Run the Docker container:
-
-
-
-docker-compose up -d
-
-Access the application at http://localhost:8080
-
-**API Documentation**
-
-Explore the API endpoints using Swagger documentation available at http://localhost:8080/swagger-ui.html
-
-**Testing**
-
-Run the unit tests using the following command:
-
-
-
-mvn test
+- No authentication or authorisation: every endpoint is open.
+- The schema is generated by Hibernate (`ddl-auto=update`); a real deployment should use migrations such as Flyway.
+- Payments record an amount and status only; there is no payment provider and no currency.
+- Tracking history is written by the API itself, with no scanning devices or external carrier events.
