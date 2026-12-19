@@ -35,6 +35,10 @@ curl -s -X PATCH localhost:8080/api/shipments/1/status -H 'Content-Type: applica
 curl -s localhost:8080/api/shipments/track/CMS-XXXXXXXXXX
 ```
 
+### Carrier webhook
+
+With `CARRIER_WEBHOOK_SECRET` set, a carrier can report status changes with `POST /api/webhooks/carrier`. The body is JSON (`eventId`, `trackingNumber`, `status`, optional `note`) and must be signed: `X-Signature: sha256=<hex HMAC-SHA256 of the raw body>`. Events are idempotent by `eventId`, go through the same lifecycle rules (an illegal transition is `409`) and are written to the delivery history. Without the secret the endpoint answers `503`.
+
 ### Authentication
 
 The API uses stateless JWT (HS256). Log in with the admin created from `ADMIN_USERNAME` / `ADMIN_PASSWORD`:
@@ -45,7 +49,7 @@ TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: applicat
 curl -s localhost:8080/api/customers -H "Authorization: Bearer $TOKEN"
 ```
 
-Public: `POST /api/auth/login`, `GET /api/shipments/track/{trackingNumber}`, Swagger UI and the OpenAPI document (use **Authorize** in Swagger UI for the rest). `STAFF` users can read, create and update; only `ADMIN` can delete or create users (`POST /api/auth/users`). In the examples below, add the `Authorization` header.
+Public: `POST /api/auth/login`, `GET /api/shipments/track/{trackingNumber}`, Swagger UI and the OpenAPI document (use **Authorize** in Swagger UI for the rest). `STAFF` users can read, create and update; only `ADMIN` can delete or manage users (`POST /api/auth/users`). `CUSTOMER` users are linked to one customer and can only call `GET /api/me/shipments`. Changing a password or calling `POST /api/auth/logout` revokes all of that user's earlier tokens. In the examples below, add the `Authorization` header.
 
 ## Shipment lifecycle
 
@@ -73,7 +77,9 @@ Every status change is written to the shipment's delivery history, and any trans
 | Managers (belong to an office) | `POST/GET /api/managers`, `GET/PUT/DELETE /api/managers/{id}` |
 | Shipments | `POST /api/shipments`, `GET /api/shipments?status=&page=&size=`, `GET/DELETE /api/shipments/{id}`, `PATCH /api/shipments/{id}/status`, `GET /api/shipments/track/{trackingNumber}` |
 | Delivery history | `GET /api/shipments/{id}/deliveries` |
-| Auth | `POST /api/auth/login`, `POST /api/auth/users` (ADMIN) |
+| Auth | `POST /api/auth/login`, `POST /api/auth/password`, `POST /api/auth/logout`, `POST /api/auth/users` and `POST /api/auth/users/{id}/password` (ADMIN) |
+| Customer account | `GET /api/me/shipments` (CUSTOMER users only see their own) |
+| Carrier webhook | `POST /api/webhooks/carrier` (HMAC-signed, see below) |
 | Payments | `POST /api/payments`, `GET /api/payments/{id}`, `GET /api/payments?shipmentId=`, `PATCH /api/payments/{id}/status` |
 
 Lists are paginated (`page`, `size`, max 100). Errors use RFC 7807 problem details: `400` with a per-field `errors` map for validation, `404` for unknown records, `409` for duplicate emails, invalid status transitions and records that are still referenced (for example a customer that has shipments).
@@ -111,12 +117,13 @@ Indexes: `tracking_number` (unique), `(status, created_at)` for the filtered and
 | `JWT_SECRET` | required, at least 32 characters |
 | `JWT_TTL_MINUTES` | `60` |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | create the first ADMIN at startup if it does not exist |
+| `CARRIER_WEBHOOK_SECRET` | optional; enables the carrier webhook |
 
 `docker-compose.yaml` reads these from `.env` (see `.env.example`). The schema is managed by Flyway migrations in `src/main/resources/db/migration`; Hibernate only validates it. A database created by an earlier version is adopted as migration 1.
 
 ## Limitations
 
-- Users are managed only through the API (no password reset, no token revocation; tokens are valid until they expire).
-- Roles are coarse (ADMIN and STAFF); customers cannot log in to see their own shipments, only track by tracking number.
+- A token is checked against the user's current token version on every request (one extra lookup), so passwords changes and logouts take effect immediately; there is no refresh-token flow, tokens simply expire.
+- Roles are coarse (ADMIN, STAFF, CUSTOMER). There is no self-registration or email-based password reset; an admin creates users and can reset passwords.
+- The carrier webhook trusts one shared secret and only maps carrier statuses onto this API's own lifecycle; it does not receive scan locations or carrier-specific codes.
 - Payments record an amount, currency and status only; there is no payment provider.
-- Tracking history is written by the API itself, with no scanning devices or external carrier events.
