@@ -195,7 +195,7 @@ class CourierApiIntegrationTest {
 
     @Test
     void paymentCurrencyDefaultsToEurAndIsValidated() throws Exception {
-        long shipmentId = createShipment();
+        long shipmentId = createShipment(createCustomer(), null);
         send(post("/api/payments"), "{\"shipmentId\":" + shipmentId + ",\"amount\":5}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currency", equalTo("EUR")));
