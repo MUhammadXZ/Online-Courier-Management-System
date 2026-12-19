@@ -32,6 +32,9 @@ public class Payment {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 
+    @Column(nullable = false, length = 3)
+    private String currency;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
@@ -42,9 +45,10 @@ public class Payment {
     protected Payment() {
     }
 
-    public Payment(Shipment shipment, BigDecimal amount, Instant createdAt) {
+    public Payment(Shipment shipment, BigDecimal amount, String currency, Instant createdAt) {
         this.shipment = shipment;
         this.amount = amount;
+        this.currency = currency;
         this.status = PaymentStatus.PENDING;
         this.createdAt = createdAt;
     }
@@ -59,6 +63,10 @@ public class Payment {
 
     public BigDecimal getAmount() {
         return amount;
+    }
+
+    public String getCurrency() {
+        return currency;
     }
 
     public PaymentStatus getStatus() {

@@ -24,7 +24,7 @@ public class PaymentService {
     public PaymentResponse create(PaymentRequest request) {
         Shipment shipment = shipments.findById(request.shipmentId())
                 .orElseThrow(() -> new NotFoundException("Shipment", request.shipmentId()));
-        return PaymentResponse.from(payments.save(new Payment(shipment, request.amount(), Instant.now())));
+        return PaymentResponse.from(payments.save(new Payment(shipment, request.amount(), request.currencyOrDefault(), Instant.now())));
     }
 
     @Transactional(readOnly = true)

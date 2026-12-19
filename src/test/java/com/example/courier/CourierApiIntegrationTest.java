@@ -194,6 +194,21 @@ class CourierApiIntegrationTest {
     }
 
     @Test
+    void paymentCurrencyDefaultsToEurAndIsValidated() throws Exception {
+        long shipmentId = createShipment();
+        send(post("/api/payments"), "{\"shipmentId\":" + shipmentId + ",\"amount\":5}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.currency", equalTo("EUR")));
+        send(post("/api/payments"), "{\"shipmentId\":" + shipmentId + ",\"amount\":5,\"currency\":\"usd\"}")
+                .andExpect(status().isBadRequest());
+        send(post("/api/payments"), "{\"shipmentId\":" + shipmentId + ",\"amount\":5,\"currency\":\"XXQ\"}")
+                .andExpect(status().isBadRequest());
+        send(post("/api/payments"), "{\"shipmentId\":" + shipmentId + ",\"amount\":5,\"currency\":\"EGP\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.currency", equalTo("EGP")));
+    }
+
+    @Test
     void paymentAmountMustBePositive() throws Exception {
         long shipmentId = createShipment(createCustomer(), null);
 
