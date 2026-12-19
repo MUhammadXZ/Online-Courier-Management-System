@@ -35,10 +35,19 @@ public class AppUser {
     @Column(nullable = false)
     private Instant createdAt;
 
+    /** Raised on password change or logout; tokens carrying an older version are rejected. */
+    @Column(nullable = false)
+    private int tokenVersion;
+
+    /** Set only for CUSTOMER users. */
+    @Column(name = "customer_id")
+    private Long customerId;
+
     protected AppUser() {
     }
 
-    public AppUser(String username, String passwordHash, Role role, Instant createdAt) {
+    public AppUser(String username, String passwordHash, Role role, Long customerId, Instant createdAt) {
+        this.customerId = customerId;
         this.username = username;
         this.passwordHash = passwordHash;
         this.role = role;
@@ -59,5 +68,23 @@ public class AppUser {
 
     public Role getRole() {
         return role;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public Long getCustomerId() {
+        return customerId;
+    }
+
+    /** Sets a new password and invalidates every token issued so far. */
+    public void changePassword(String newHash) {
+        this.passwordHash = newHash;
+        this.tokenVersion++;
+    }
+
+    public void revokeTokens() {
+        this.tokenVersion++;
     }
 }

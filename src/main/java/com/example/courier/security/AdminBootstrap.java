@@ -37,7 +37,7 @@ public class AdminBootstrap implements ApplicationRunner {
             return;
         }
         if (!users.existsByUsername(username)) {
-            users.save(new AppUser(username, encoder.encode(password), Role.ADMIN, Instant.now()));
+            users.save(new AppUser(username, encoder.encode(password), Role.ADMIN, null, Instant.now()));
             LOGGER.info("Created initial admin user '{}'", username);
         }
     }

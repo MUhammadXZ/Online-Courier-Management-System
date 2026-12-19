@@ -12,7 +12,13 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -43,7 +49,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/shipments/track/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/api/auth/users").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/carrier").permitAll() // authenticated by HMAC signature
+                        .requestMatchers("/api/auth/password", "/api/auth/logout").authenticated()
+                        .requestMatchers("/api/auth/users", "/api/auth/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/me/**").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.DELETE, "/api/**").hasRole("ADMIN")
                         .requestMatchers("/api/**").hasAnyRole("ADMIN", "STAFF")
                         .anyRequest().denyAll())
@@ -71,9 +80,19 @@ public class SecurityConfig {
         return new NimbusJwtEncoder(new ImmutableSecret<>(jwtKey));
     }
 
+    /** Besides signature and expiry, the token must carry the user's current token version (revocation). */
     @Bean
-    JwtDecoder jwtDecoder(SecretKey jwtKey) {
-        return NimbusJwtDecoder.withSecretKey(jwtKey).macAlgorithm(MacAlgorithm.HS256).build();
+    JwtDecoder jwtDecoder(SecretKey jwtKey, AppUserRepository users) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtKey).macAlgorithm(MacAlgorithm.HS256).build();
+        OAuth2TokenValidator<Jwt> notRevoked = jwt -> {
+            Number version = jwt.getClaim("ver");
+            boolean current = version != null && users.findByUsername(jwt.getSubject())
+                    .map(user -> user.getTokenVersion() == version.intValue()).orElse(false);
+            return current ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Token is no longer valid", null));
+        };
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault(), notRevoked));
+        return decoder;
     }
 
     private JwtAuthenticationConverter converter() {

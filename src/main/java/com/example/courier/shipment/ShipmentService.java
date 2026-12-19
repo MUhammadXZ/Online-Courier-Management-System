@@ -56,6 +56,20 @@ public class ShipmentService {
     }
 
     @Transactional(readOnly = true)
+    public PageResponse<ShipmentResponse> listForCustomer(Long customerId, Pageable pageable) {
+        return PageResponse.of(shipments.findByCustomerId(customerId, pageable), ShipmentResponse::from);
+    }
+
+    /** Applies a status reported by an external system, through the same lifecycle rules and history. */
+    public void applyExternalStatus(String trackingNumber, ShipmentStatus status, String note) {
+        Shipment shipment = shipments.findByTrackingNumber(trackingNumber)
+                .orElseThrow(() -> new NotFoundException("Shipment", trackingNumber));
+        Instant now = Instant.now();
+        shipment.changeStatus(status, now);
+        history.record(shipment, status, note, now);
+    }
+
+    @Transactional(readOnly = true)
     public TrackingResponse track(String trackingNumber) {
         Shipment shipment = shipments.findByTrackingNumber(trackingNumber)
                 .orElseThrow(() -> new NotFoundException("Shipment", trackingNumber));
@@ -80,6 +94,11 @@ public class ShipmentService {
         history.deleteAllFor(id);
         shipments.delete(shipment);
         shipments.flush();
+    }
+
+    public Long idOfTracking(String trackingNumber) {
+        return shipments.findByTrackingNumber(trackingNumber)
+                .orElseThrow(() -> new NotFoundException("Shipment", trackingNumber)).getId();
     }
 
     private Shipment find(Long id) {

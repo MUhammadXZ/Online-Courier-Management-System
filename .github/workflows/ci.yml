@@ -27,6 +27,7 @@ jobs:
         run: |
           {
             echo "JWT_SECRET=$(openssl rand -base64 48)"
+            echo "CARRIER_WEBHOOK_SECRET=$(openssl rand -hex 24)"
             echo "ADMIN_USERNAME=admin"
             echo "ADMIN_PASSWORD=$(openssl rand -hex 16)"
           } >> .env

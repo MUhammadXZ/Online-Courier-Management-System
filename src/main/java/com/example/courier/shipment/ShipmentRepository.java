@@ -15,6 +15,9 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
     @EntityGraph(attributePaths = {"customer", "originOffice"})
     Page<Shipment> findByStatus(ShipmentStatus status, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"customer", "originOffice"})
+    Page<Shipment> findByCustomerId(Long customerId, Pageable pageable);
+
     @Override
     @EntityGraph(attributePaths = {"customer", "originOffice"})
     Page<Shipment> findAll(Pageable pageable);
