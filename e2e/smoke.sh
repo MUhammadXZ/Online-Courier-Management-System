@@ -6,12 +6,23 @@ set -euo pipefail
 
 BASE="${BASE:-http://localhost:8080}"
 STATE="${STATE_FILE:-/tmp/courier-smoke-tracking}"
-call() { curl -sf -H 'Content-Type: application/json' "$@"; }
-status_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+# ADMIN_USERNAME / ADMIN_PASSWORD must match the admin the stack was started with.
+login() { # login <username> <password> -> prints a token
+  curl -sf -H 'Content-Type: application/json' -X POST "$BASE/api/auth/login" \
+    -d "{\"username\":\"$1\",\"password\":\"$2\"}" | jq -r .accessToken
+}
+TOKEN=""
+call() { curl -sf -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" "$@"; }
+status_of() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$@"; }
+anon_status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 expect() { [ "$1" = "$2" ] || { echo "FAIL: $3 (expected '$2', got '$1')"; exit 1; }; }
 
 case "${1:-create}" in
   create)
+    expect "$(anon_status "$BASE/api/customers")" 401 "API without a token must be rejected"
+    expect "$(anon_status -X POST -H 'Content-Type: application/json' "$BASE/api/auth/login" -d '{"username":"admin","password":"wrong"}')" 401 "wrong password"
+    TOKEN=$(login "$ADMIN_USERNAME" "$ADMIN_PASSWORD")
+    [ -n "$TOKEN" ] && [ "$TOKEN" != null ] || { echo "FAIL: admin login"; exit 1; }
     customer=$(call -X POST "$BASE/api/customers" -d "{\"name\":\"Smoke\",\"email\":\"smoke-$(date +%s%N)@example.com\"}" | jq -r .id)
     office=$(call -X POST "$BASE/api/offices" -d '{"name":"Cairo Hub","location":"Nasr City"}' | jq -r .id)
     shipment=$(call -X POST "$BASE/api/shipments" -d "{\"description\":\"Documents\",\"destination\":\"Berlin\",\"customerId\":$customer,\"originOfficeId\":$office}")
@@ -24,6 +35,7 @@ case "${1:-create}" in
       call -X PATCH "$BASE/api/shipments/$id/status" -d "{\"status\":\"$s\"}" > /dev/null
     done
 
+    expect "$(anon_status "$BASE/api/shipments/track/$tracking")" 200 "tracking by number is public"
     track=$(call "$BASE/api/shipments/track/$tracking")
     expect "$(jq -r .status <<<"$track")" DELIVERED "tracked status"
     expect "$(jq '.history | length' <<<"$track")" 4 "history entries"
@@ -35,10 +47,19 @@ case "${1:-create}" in
     expect "$(status_of -X POST -H 'Content-Type: application/json' "$BASE/api/customers" -d '{"name":"","email":"x"}')" 400 "validation"
     expect "$(status_of -X DELETE "$BASE/api/customers/$customer")" 409 "customer with shipments cannot be deleted"
 
+    # roles: a STAFF user can read but not delete
+    staff="staff-$(date +%s)"
+    call -X POST "$BASE/api/auth/users" -d "{\"username\":\"$staff\",\"password\":\"a-long-staff-password\",\"role\":\"STAFF\"}" > /dev/null
+    ADMIN_TOKEN=$TOKEN; TOKEN=$(login "$staff" "a-long-staff-password")
+    expect "$(status_of "$BASE/api/customers")" 200 "staff can read"
+    expect "$(status_of -X DELETE "$BASE/api/customers/$customer")" 403 "staff cannot delete"
+    TOKEN=$ADMIN_TOKEN
+
     echo "$tracking" > "$STATE"
     echo "OK: shipment $tracking created, delivered, paid; error handling behaves"
     ;;
   verify)
+    TOKEN=$(login "$ADMIN_USERNAME" "$ADMIN_PASSWORD")
     tracking=$(cat "$STATE")
     track=$(call "$BASE/api/shipments/track/$tracking")
     expect "$(jq -r .status <<<"$track")" DELIVERED "status after restart"
